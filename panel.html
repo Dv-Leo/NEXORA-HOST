@@ -73,7 +73,7 @@ function authView(mode = 'login') {
   };
 }
 
-const top = () => `<header><span class="logo">Tu<b>Host</b></span><span>${esc(me.user)} <button class="link" id="out">Salir</button></span></header>`;
+const topbar = () => `<header><span class="logo">Tu<b>Host</b></span><span>${esc(me.user)} <button class="link" id="out">Salir</button></span></header>`;
 const logout = async () => { if (es) es.close(); await api('logout', 'POST'); me = null; authView(); };
 
 const card = s => `<div class="srv"><div><b>${esc(s.name)}</b><small>${esc(s.repo)} · ${esc(s.main)}</small></div>
@@ -83,7 +83,7 @@ const card = s => `<div class="srv"><div><b>${esc(s.name)}</b><small>${esc(s.rep
 
 async function home() {
   if (es) { es.close(); es = null; }
-  $('#app').innerHTML = top() + `<div class="wrap"><details class="new"><summary class="btn">Nuevo servidor</summary>
+  $('#app').innerHTML = topbar() + `<div class="wrap"><details class="new"><summary class="btn">Nuevo servidor</summary>
     <div class="form"><input id="n" placeholder="Nombre del bot">
     <input id="r" placeholder="https://github.com/usuario/repo" autocapitalize="none">
     <input id="m" value="index.js" autocapitalize="none">
@@ -110,7 +110,7 @@ async function home() {
 
 function consoleView(id) {
   clearInterval(timer);
-  $('#app').innerHTML = top() + `<div class="wrap"><button class="link" id="bk">Volver</button><pre class="term" id="log"></pre></div>`;
+  $('#app').innerHTML = topbar() + `<div class="wrap"><button class="link" id="bk">Volver</button><pre class="term" id="log"></pre></div>`;
   $('#out').onclick = logout; $('#bk').onclick = home;
   const L = $('#log'); es = new EventSource('/api/servers/' + id + '/logs');
   es.onmessage = e => {
