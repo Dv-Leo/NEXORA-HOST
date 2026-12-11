@@ -44,16 +44,26 @@ async function start(s) {
   r.busy = true; r.status = 'instalando';
   const dir = path.join(SRV, s.id); fs.mkdirSync(dir, { recursive: true });
   try {
-    if (fs.existsSync(path.join(dir, '.git'))) await sh(s.id, 'git', ['pull'], dir).catch(() => {});
-    else await sh(s.id, 'git', ['clone', '--depth', '1', s.repo, '.'], dir);
+    if (fs.existsSync(path.join(dir, '.git'))) {
+      await sh(s.id, 'git', ['checkout', '--', 'package.json', 'package-lock.json'], dir).catch(() => {});
+      await sh(s.id, 'git', ['pull'], dir).catch(() => {});
+    } else await sh(s.id, 'git', ['clone', '--depth', '1', s.repo, '.'], dir);
     if (!fs.existsSync(path.join(dir, s.main))) throw new Error('No existe el archivo ' + s.main);
+    const first = !fs.existsSync(path.join(dir, 'node_modules'));
     await sh(s.id, 'npm', ['install', '--omit=dev', '--no-audit', '--no-fund'], dir);
+    if (first) {
+      // npm 12 bloquea los scripts de instalación (por ejemplo better-sqlite3): se aprueban y se construyen una vez
+      log(s.id, 'Construyendo módulos nativos, esto puede tardar unos minutos...');
+      await sh(s.id, 'npm', ['approve-scripts', '--all'], dir).catch(() => {});
+      await sh(s.id, 'npm', ['rebuild'], dir).catch(e => log(s.id, 'Aviso al construir: ' + e.message));
+    }
   } catch (e) { r.busy = false; r.status = 'error'; log(s.id, 'Error: ' + e.message); return; }
   r.busy = false; r.status = 'encendido';
   const p = spawn(process.execPath, ['--max-old-space-size=' + RAM, s.main], {
     cwd: dir, env: { PATH: process.env.PATH, HOME: process.env.HOME, TMPDIR: process.env.TMPDIR, FORCE_COLOR: '0' }
   });
   r.proc = p;
+  p.stdin.on('error', () => {});
   p.stdout.on('data', d => log(s.id, d)); p.stderr.on('data', d => log(s.id, d));
   p.on('error', e => { r.proc = null; r.status = 'error'; log(s.id, 'Error: ' + e.message); });
   p.on('close', c => { r.proc = null; r.status = 'detenido'; log(s.id, 'Proceso terminado (código ' + c + ')'); });
@@ -117,6 +127,14 @@ app.post('/api/servers', auth, (req, res) => {
     return res.status(400).json({ error: 'Alcanzaste tu límite de servidores' });
   const s = { id: rnd(6), owner: req.user.id, name: String(name || 'Mi bot').slice(0, 30), repo, main };
   db.servers.push(s); save(); res.json(view(s));
+});
+
+app.post('/api/servers/:id/input', auth, (req, res) => {
+  const s = mine(req.user, req.params.id); if (!s) return res.status(404).json({ error: 'No existe' });
+  const r = rt(s.id);
+  if (!r.proc) return res.status(400).json({ error: 'El servidor está apagado' });
+  const t = String((req.body || {}).text || '').slice(0, 500);
+  log(s.id, '> ' + t); r.proc.stdin.write(t + '\n'); res.json({ ok: 1 });
 });
 
 app.post('/api/servers/:id/:act', auth, (req, res) => {
