@@ -18,7 +18,7 @@ const hash = (p, s) => crypto.scryptSync(String(p), s, 32).toString('hex');
 
 // Estado en memoria de cada servidor
 const RT = {};
-const rt = id => RT[id] || (RT[id] = { proc: null, busy: false, status: 'detenido', logs: [], clients: new Set() });
+const rt = id => RT[id] || (RT[id] = { proc: null, busy: false, status: 'detenido', logs: [], clients: new Set(), crashes: 0, stopping: false });
 const active = () => Object.values(RT).filter(r => r.proc || r.busy).length;
 
 function log(id, txt) {
@@ -59,19 +59,29 @@ async function start(s) {
     }
   } catch (e) { r.busy = false; r.status = 'error'; log(s.id, 'Error: ' + e.message); return; }
   r.busy = false; r.status = 'encendido';
-  const p = spawn(process.execPath, ['--max-old-space-size=' + RAM, s.main], {
-    cwd: dir, env: { PATH: process.env.PATH, HOME: process.env.HOME, TMPDIR: process.env.TMPDIR, FORCE_COLOR: '0' }
+  const t0 = Date.now();
+  const p = spawn(process.execPath, ['--max-old-space-size=' + RAM, '--max-semi-space-size=16', s.main], {
+    cwd: dir, env: { PATH: process.env.PATH, HOME: process.env.HOME, TMPDIR: process.env.TMPDIR, FORCE_COLOR: '0', UV_THREADPOOL_SIZE: '8' }
   });
   r.proc = p;
   p.stdin.on('error', () => {});
   p.stdout.on('data', d => log(s.id, d)); p.stderr.on('data', d => log(s.id, d));
   p.on('error', e => { r.proc = null; r.status = 'error'; log(s.id, 'Error: ' + e.message); });
-  p.on('close', c => { r.proc = null; r.status = 'detenido'; log(s.id, 'Proceso terminado (código ' + c + ')'); });
+  p.on('close', c => {
+    r.proc = null; r.status = 'detenido'; log(s.id, 'Proceso terminado (código ' + c + ')');
+    const byUser = r.stopping; r.stopping = false;
+    if (Date.now() - t0 > 60000) r.crashes = 0;
+    // Si se cayó solo, se reinicia (máximo 5 veces seguidas)
+    if (!byUser && c !== 0 && r.crashes < 5 && db.servers.some(x => x.id === s.id)) {
+      r.crashes++; log(s.id, 'Reinicio automático ' + r.crashes + ' de 5...');
+      setTimeout(() => start(s), 3000);
+    }
+  });
 }
 
 function stop(id) {
   const p = rt(id).proc;
-  if (p) { p.kill('SIGTERM'); setTimeout(() => p.exitCode === null && p.kill('SIGKILL'), 5000); }
+  if (p) { rt(id).stopping = true; p.kill('SIGTERM'); setTimeout(() => p.exitCode === null && p.kill('SIGKILL'), 5000); }
 }
 
 async function restart(s) {
